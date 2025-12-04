@@ -30,7 +30,7 @@ def save_creds(
     ),
     client_secret: str = typer.Option(
         ...,
-        "--client_secret",
+        "--client-secret",
         "-t",
         prompt="Client Secret",
         hide_input=True,

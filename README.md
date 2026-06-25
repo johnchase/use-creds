@@ -1,250 +1,155 @@
 # Benchling Credentials Helper
 
-CLI and Python library for storing and retrieving Benchling credentials securely using your system keychain.
+CLI and Python helpers for storing Benchling OAuth client credentials in the
+system keychain and using them to fetch short-lived Benchling data warehouse
+credentials.
 
-It supports:
-
-- Saving a Benchling API `client_id` and `client_secret` into the OS keychain  
-- Retrieving stored client credentials  
-- Fetching short-lived Benchling **data warehouse credentials** via `get_benchling_creds`  
-
-The CLI uses **Typer**, **keyring**, and **Rich**.
-
----
+The CLI is designed to keep secrets off stdout by default. Use the Python API or
+`creds run` when another program needs credentials.
 
 ## Requirements
 
 - Python 3.12+
-- A supported system keychain:
-  - macOS Keychain
-  - Windows Credential Manager (Not currently supported)
-  - Linux Secret Service / KWallet (Not currently supported)
-
----
+- A supported `keyring` backend, such as macOS Keychain
 
 ## Installation
 
-### Install (normal)
-
 ```bash
 pip install git+https://github.com/johnchase/use-creds.git
+```
 
-### Install (development)
-
-Clone the repo:
+For development:
 
 ```bash
 git clone https://github.com/johnchase/use-creds.git
 cd use-creds
-```
-
-```bash
 pip install -e ".[dev]"
-```
-
-### Running the CLI
-
-```bash
-bench-creds --help
 ```
 
 ## How It Works
 
-Credentials are stored using a fixed service name:
-
-```
-SERVICE_NAME = "benchling-warehouse"
-```
-
-For each profile `name`, two keychain entries are created:
+Credentials are stored with the keychain service name `benchling-warehouse`.
+For each Benchling tenant/profile name, two entries are created:
 
 - `<name>:client_id`
 - `<name>:client_secret`
 
----
+Profile names must be a single Benchling tenant label using lowercase letters,
+numbers, and hyphens, such as `prod`, `sandbox`, or `eu-dev`.
 
-# CLI Usage
-
-## Overview
-
-```bash
-bench-creds --help
-```
-
-Available commands:
-
-- `save-creds` – store a client ID + secret
-- `get-creds` – retrieve stored client credentials
-- `get-benchling-creds` – fetch short-lived data warehouse credentials
-
----
-
-## Command: save-creds
-
-Store a `client_id` and `client_secret` under a named profile.
+## CLI Usage
 
 ```bash
-bench-creds save-creds [OPTIONS] NAME
+creds --help
 ```
 
-### Arguments
+The package also installs `bench-creds` as an alias.
 
-- `NAME` — label for this credential set (e.g. `prod`, `sandbox`, `eu-dev`)
-
-### Options
-
-- `--client-id`, `-c`  
-- `--client-secret`, `-t`  
-
-Both will prompt interactively if not provided. Inputs are hidden.
-
-### Example (interactive)
+### Save Credentials
 
 ```bash
-bench-creds save-creds prod
-# Client ID: ****
-# Client Secret: ****
+creds save-creds prod
 ```
 
-This stores:
+Both values are prompted interactively with hidden input. Prefer the prompt over
+passing `--client-secret` on the command line, because shell history and process
+lists can expose command-line arguments.
 
-- `benchling-warehouse / prod:client_id`
-- `benchling-warehouse / prod:client_secret`
-
----
-
-## Command: get-creds
-
-Retrieve stored credentials.
+### Check Stored Credentials
 
 ```bash
-bench-creds get-creds NAME
+creds get-creds prod
 ```
 
-### Behavior
+This confirms whether credentials exist without printing the `client_id` or
+`client_secret`.
 
-- Prints the saved `client_id` and `client_secret`
-- Exits with error if missing
-
-### Example
+To intentionally reveal long-lived client credentials:
 
 ```bash
-bench-creds get-creds prod
+creds get-creds prod --reveal
 ```
 
-Outputs:
-
-```
-client_id: <value>
-client_secret: <value>
-```
-
----
-
-## Command: get-benchling-creds
-
-Retrieve temporary DW username + password.
+### Check Temporary Warehouse Credentials
 
 ```bash
-bench-creds get-benchling-creds [OPTIONS] NAME
+creds get-benchling-creds prod --expiry 900
 ```
 
-### Options
+This retrieves temporary warehouse credentials and confirms success without
+printing the username or password. Expiry must be between 60 and 3600 seconds.
 
-- `--expiry`, `-e` (default: 3600 seconds)
-
-### Behavior
-
-- Prints profile + expiry
-- Calls `get_benchling_creds(domain=name, expiry=expiry)`
-- Displays username + password in a Rich panel
-
-### Example
+To intentionally reveal temporary warehouse credentials:
 
 ```bash
-bench-creds get-benchling-creds prod --expiry 7200
+creds get-benchling-creds prod --expiry 900 --reveal
 ```
 
-Example output:
+### Run Another Command With Credentials
 
-```
-🔑  Retrieving Benchling Credentials
-Profile: prod
-Expiry: 7200 seconds
-
-✔ Credentials retrieved successfully
-
-┌ Benchling Credentials (prod) ┐
-│ username: <temp-username>     │
-│ password: <temp-password>     │
-└───────────────────────────────┘
+```bash
+creds run prod --expiry 900 -- psql --host host --dbname database
 ```
 
----
+`creds run` fetches temporary warehouse credentials, injects them into the child
+process environment, and exits with the child command's status code. It sets:
 
-# Python API Usage
+- `BENCHLING_DOMAIN`
+- `BENCHLING_DW_USERNAME`
+- `BENCHLING_DW_PASSWORD`
+- `PGUSER`
+- `PGPASSWORD`
 
-You can call the underlying functions directly in scripts or notebooks.
+Environment variables are still visible to the child process and may be
+inspectable by the same OS user, but they avoid terminal scrollback, notebook
+output, and shell history.
 
-### Import
+## Python API Usage
 
 ```python
-from creds.creds import get_benchling_creds
+from creds import get_benchling_creds
+
+dw = get_benchling_creds(domain="prod", expiry=900)
 ```
 
-### Example
+Pass the values directly to the client that needs them instead of printing them.
+
+### SQLAlchemy Example
 
 ```python
-creds = get_benchling_creds(domain="prod", expiry=3600)
-username = creds["username"]
-password = creds["password"]
-
-print(username, password)
-```
-
----
-
-## Using with SQLAlchemy
-
-```python
-from creds.creds import get_benchling_creds
-from sqlalchemy import create_engine
+from creds import get_benchling_creds
+from sqlalchemy import URL, create_engine, text
 
 dw = get_benchling_creds(domain="prod", expiry=900)
 
-engine = create_engine(
-    f"postgresql+psycopg2://{dw['username']}:{dw['password']}@host:5432/database"
+url = URL.create(
+    "postgresql+psycopg2",
+    username=dw["username"],
+    password=dw["password"],
+    host="host",
+    port=5432,
+    database="database",
 )
+engine = create_engine(url)
 
 with engine.connect() as conn:
-    print(conn.execute("SELECT 1").scalar())
+    print(conn.execute(text("SELECT 1")).scalar())
 ```
 
----
+## Security Notes
 
-# Accessing Raw Keyring Entries Directly
+- Long-lived Benchling client credentials live in the system keychain, not in
+  plaintext project files.
+- The CLI does not print secret values unless `--reveal` is explicitly used.
+- Temporary warehouse credential expiry is capped at one hour.
+- Rotate Benchling client secrets regularly.
+- For CI, shared servers, or production workloads, prefer a managed secret
+  store such as 1Password, AWS Secrets Manager, Vault, GCP Secret Manager, or
+  Azure Key Vault.
+- Notebooks are ignored because executed notebook output often captures
+  credentials, query results, stack traces, or destructive scratch scripts.
 
-```python
-import keyring
-
-SERVICE_NAME = "benchling-warehouse"
-profile = "prod"
-
-cid = keyring.get_password(SERVICE_NAME, f"{profile}:client_id")
-secret = keyring.get_password(SERVICE_NAME, f"{profile}:client_secret")
-```
-
----
-
-# Security Notes
-
-- Credentials live in the **system keychain**, not plaintext
-- Avoid printing secrets in shared environments
-- Rotate Benchling client secrets regularly
-
----
-
-# Development
+## Development
 
 ```bash
 pip install -e ".[dev]"

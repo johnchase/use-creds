@@ -13,9 +13,12 @@ venv/
 # Local test / coverage files
 .coverage
 .pytest_cache/
+.ruff_cache/
+.uv-cache/
 
-# Project lock file
-uv.lock
+# Notebook scratch files commonly retain output and secrets
+*.ipynb
+.ipynb_checkpoints/
 
 # OS junk
 .DS_Store

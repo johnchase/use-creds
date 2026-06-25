@@ -7,9 +7,14 @@ requires-python = ">=3.12"
 
 dependencies = [
     "benchling-sdk>=1.23.1",
+    "cryptography>=48.0.1",
+    "idna>=3.15",
+    "jaraco.context>=6.1.0",
+    "jwcrypto>=1.5.7",
     "keyring>=25.7.0",
-    "pydantic>=2.12.4",
-    "termcolor>=3.2.0",
+    "marshmallow>=3.26.2",
+    "pygments>=2.20.0",
+    "rich>=14.2.0",
     "typer>=0.20.0",
 ]
 
@@ -22,6 +27,7 @@ build-backend = "hatchling.build"
 
 [project.scripts]
 creds = "creds.cli:app"
+bench-creds = "creds.cli:app"
 
 # Ruff configuration (replaces black, isort, flake8, and flake8-docstrings)
 [tool.ruff]
